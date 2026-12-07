@@ -1,7 +1,7 @@
 """Platform-specific search implementations with dedicated parameter models."""
 
-from typing import Any, Dict, List, Optional, Tuple
-from pydantic import BaseModel, Field
+from typing import Annotated, Any, Dict, List, Optional, Tuple
+from pydantic import BaseModel, Field, WithJsonSchema, field_validator
 from enum import Enum
 import platform
 
@@ -73,6 +73,36 @@ class WindowsSortOption(int, Enum):
     MODIFIED_DESC = 14
 
 
+# Names agents can send instead of the numeric sort codes; a bare name sorts ascending.
+WINDOWS_SORT_ALIASES: Dict[str, WindowsSortOption] = {
+    "name": WindowsSortOption.NAME_ASC,
+    "name_asc": WindowsSortOption.NAME_ASC,
+    "name_desc": WindowsSortOption.NAME_DESC,
+    "path": WindowsSortOption.PATH_ASC,
+    "path_asc": WindowsSortOption.PATH_ASC,
+    "path_desc": WindowsSortOption.PATH_DESC,
+    "size": WindowsSortOption.SIZE_ASC,
+    "size_asc": WindowsSortOption.SIZE_ASC,
+    "size_desc": WindowsSortOption.SIZE_DESC,
+    "extension": WindowsSortOption.EXT_ASC,
+    "extension_asc": WindowsSortOption.EXT_ASC,
+    "extension_desc": WindowsSortOption.EXT_DESC,
+    "created": WindowsSortOption.CREATED_ASC,
+    "created_asc": WindowsSortOption.CREATED_ASC,
+    "created_desc": WindowsSortOption.CREATED_DESC,
+    "modified": WindowsSortOption.MODIFIED_ASC,
+    "modified_asc": WindowsSortOption.MODIFIED_ASC,
+    "modified_desc": WindowsSortOption.MODIFIED_DESC,
+}
+
+_SORT_BY_SCHEMA = {
+    "anyOf": [
+        {"type": "integer", "enum": [o.value for o in WindowsSortOption]},
+        {"type": "string", "enum": list(WINDOWS_SORT_ALIASES)},
+    ]
+}
+
+
 class WindowsSpecificParams(BaseModel):
     """Windows-specific search parameters for Everything SDK."""
 
@@ -82,9 +112,24 @@ class WindowsSpecificParams(BaseModel):
     match_case: bool = Field(default=False, description="Enable case-sensitive search")
     match_whole_word: bool = Field(default=False, description="Match whole words only")
     match_regex: bool = Field(default=False, description="Enable regex search")
-    sort_by: WindowsSortOption = Field(
-        default=WindowsSortOption.NAME_ASC, description="Sort order for results"
+    sort_by: Annotated[WindowsSortOption, WithJsonSchema(_SORT_BY_SCHEMA)] = Field(
+        default=WindowsSortOption.NAME_ASC,
+        description=(
+            "Sort order for results: a number (1/2 name, 3/4 path, 5/6 size, 7/8 extension, "
+            "11/12 created, 13/14 modified; odd ascending, even descending) or a name "
+            "(name, path, size, extension, created, modified, optionally with _asc or _desc)"
+        ),
     )
+
+    @field_validator("sort_by", mode="before")
+    @classmethod
+    def _sort_by_from_name(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        try:
+            return WINDOWS_SORT_ALIASES[value.casefold()]
+        except KeyError:
+            raise ValueError(f"Unknown sort_by name: {value}") from None
 
 
 _LOCAL_DEF_PREFIX = "#/$defs/"

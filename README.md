@@ -49,6 +49,9 @@ Arguments are grouped into a `base` object (all platforms) and a platform-specif
   - 14: Sort by modification date (newest first)
 ```
 
+`sort_by` also takes a name: `name`, `path`, `size`, `extension`, `created`, or `modified`
+sorts ascending; add `_asc` or `_desc` to choose, as in `modified_desc` (same as 14).
+
 `mac_params` (optional, macOS only):
 
 - `search_directory`: Limit the search to a directory (`mdfind -onlyin`). `~` is expanded; the directory must exist.

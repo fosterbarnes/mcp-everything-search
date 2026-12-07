@@ -15,6 +15,7 @@ from mcp_server_everything_search.platform_search import (
     BaseSearchQuery,
     LinuxSpecificParams,
     MacSpecificParams,
+    WINDOWS_SORT_ALIASES,
     UnifiedSearchQuery,
     WindowsSortOption,
     WindowsSpecificParams,
@@ -135,7 +136,7 @@ _EXPECTED_PLATFORM_PROPERTY_TYPES = {
             "match_case": "boolean",
             "match_whole_word": "boolean",
             "match_regex": "boolean",
-            "sort_by": "integer",
+            "sort_by": None,
         },
     ),
     "Darwin": (
@@ -195,11 +196,27 @@ def test_windows_sort_by_schema_lists_every_sort_option(on_platform):
     schema = UnifiedSearchQuery.get_schema_for_platform()
     sort_by = schema["properties"]["windows_params"]["properties"]["sort_by"]
 
-    # Assert
-    assert sort_by["type"] == "integer"
-    assert sorted(sort_by["enum"]) == sorted(o.value for o in WindowsSortOption)
+    # Assert: a number or a sort name
+    numbers, names = sort_by["anyOf"]
+    assert numbers["type"] == "integer"
+    assert sorted(numbers["enum"]) == sorted(o.value for o in WindowsSortOption)
+    assert names["type"] == "string"
+    assert set(names["enum"]) == set(WINDOWS_SORT_ALIASES)
     assert sort_by["default"] == WindowsSortOption.NAME_ASC.value
-    assert sort_by["description"] == "Sort order for results"
+    assert "modified" in sort_by["description"]
+
+
+@pytest.mark.parametrize(
+    ("sort_by", "valid"), [("modified_desc", True), ("date", False)]
+)
+def test_windows_sort_name_is_checked_by_schema(on_platform, sort_by, valid):
+    on_platform("Windows")
+    schema = UnifiedSearchQuery.get_schema_for_platform()
+    request = {"base": {"query": "x"}, "windows_params": {"sort_by": sort_by}}
+
+    errors = list(jsonschema.Draft202012Validator(schema).iter_errors(request))
+
+    assert (errors == []) is valid
 
 
 @pytest.mark.parametrize(
@@ -291,6 +308,22 @@ def test_windows_params_accepts_integer_sort_option():
 def test_windows_params_rejects_unknown_sort_option():
     with pytest.raises(ValidationError):
         WindowsSpecificParams.model_validate({"sort_by": 9})
+
+
+@pytest.mark.parametrize(("name", "expected"), WINDOWS_SORT_ALIASES.items())
+def test_windows_params_accepts_sort_name(name, expected):
+    assert WindowsSpecificParams.model_validate({"sort_by": name}).sort_by is expected
+
+
+def test_windows_params_sort_name_ignores_case():
+    params = WindowsSpecificParams.model_validate({"sort_by": "Modified_DESC"})
+
+    assert params.sort_by is WindowsSortOption.MODIFIED_DESC
+
+
+def test_windows_params_rejects_unknown_sort_name():
+    with pytest.raises(ValidationError, match="Unknown sort_by name"):
+        WindowsSpecificParams.model_validate({"sort_by": "date"})
 
 
 def test_windows_sort_option_values_match_everything_sdk_sort_codes():
